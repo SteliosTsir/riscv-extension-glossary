@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RISC-V Extension Glossary</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button class="menu-btn" id="menu-btn" type="button" aria-controls="nav" aria-expanded="false">Extensions</button>
+  <a class="brand" href="#home">RISC-V <span>Extension Glossary</span></a>
+  <label class="search" for="q">
+    <span class="sr">Search extensions and instructions</span>
+    <input id="q" type="search" placeholder="Search: Zba, SH1ADD, AES" autocomplete="off" spellcheck="false">
+  </label>
+</header>
+<div class="layout">
+  <nav id="nav" aria-label="Extensions"></nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
