@@ -58,7 +58,7 @@ nav a[aria-current="page"]{background:var(--accent-soft);color:var(--accent);fon
 main{padding:28px 32px 64px;max-width:1040px;min-width:0}
 main:focus{outline:none}
 h1{margin:0 0 4px;font-size:28px;line-height:1.2;font-weight:600}
-h1.mono{font-family:var(--mono);font-weight:600;word-break:break-all}
+h1.mono{font-family:var(--mono);font-size:28px;font-weight:600;word-break:break-all}
 .sub{margin:0 0 16px;color:var(--muted);font-size:16px}
 .crumbs{margin:0 0 12px;font-size:13px;color:var(--muted)}
 h2.sec{margin:28px 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
@@ -126,6 +126,6 @@ table.kv .mono,.mono{font-family:var(--mono);font-size:13.5px}
   main{padding:20px 16px 56px}
   .row{grid-template-columns:minmax(0,1fr)}
   .res{grid-template-columns:minmax(0,1fr)}
-  h1{font-size:24px}
+  h1,h1.mono{font-size:24px}
 }
 @media (prefers-reduced-motion:no-preference){a,.chip{transition:background-color .12s}}
