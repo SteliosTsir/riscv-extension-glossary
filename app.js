@@ -5,6 +5,131 @@
   var nav = document.getElementById('nav');
   var qbox = document.getElementById('q');
 
+  /* ---- implemented-in-BareMetal tracking (saved in localStorage) ---- */
+  var KEY = 'rvg-progress', done = {}, storageOk = true, cache = {};
+  try {
+    JSON.parse(localStorage.getItem(KEY) || '[]').forEach(function (k) { if (typeof k === 'string') done[k] = true; });
+  } catch (err) { storageOk = false; }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(Object.keys(done))); storageOk = true; } catch (err) { storageOk = false; }
+  }
+  var TKIDS = {};
+  function indexTree(items) {
+    items.forEach(function (it) {
+      var k = TKIDS[it.id] = TKIDS[it.id] || [];
+      (it.ch || []).forEach(function (c) { if (k.indexOf(c.id) < 0) k.push(c.id); });
+      indexTree(it.ch || []);
+    });
+  }
+  D.cats.forEach(function (c) { indexTree(c.items); });
+  function kids(id) {
+    var out = (TKIDS[id] || []).slice();
+    (E[id].inc || []).forEach(function (k) { if (E[k] && k !== id && out.indexOf(k) < 0) out.push(k); });
+    return out;
+  }
+  var RK = {};
+  function rowKeys(id) {
+    if (!RK[id]) {
+      var seen = {}, out = [];
+      (E[id].rows || []).forEach(function (r) {
+        var k = E[id].slug + '|' + r.k;
+        if (!seen[k]) { seen[k] = 1; out.push(k); }
+      });
+      RK[id] = out;
+    }
+    return RK[id];
+  }
+  /* An extension with its own instructions is done when all are ticked. One without (B, Zkn, Zce ...) follows
+     the extensions it contains. One with neither (Ztso, Zkt ...) has its own tick. */
+  function status(id, trail) {
+    if (cache[id]) return cache[id];
+    trail = trail || {};
+    var keys = rowKeys(id), r, n = 0;
+    if (keys.length) {
+      keys.forEach(function (k) { if (done[k]) n++; });
+      r = { kind: 'rows', n: n, t: keys.length };
+    } else {
+      var ks = kids(id).filter(function (k) { return !trail[k]; }), p = false;
+      if (ks.length) {
+        trail[id] = 1;
+        ks.forEach(function (k) {
+          var s2 = status(k, trail);
+          if (s2.st === 'done') n++; else if (s2.st === 'part') p = true;
+        });
+        delete trail[id];
+        r = { kind: 'group', n: n, t: ks.length, p: p };
+      } else {
+        r = { kind: 'leaf', n: done['e|' + E[id].slug] ? 1 : 0, t: 1 };
+      }
+    }
+    r.st = r.n === r.t ? 'done' : (r.n > 0 || r.p) ? 'part' : 'none';
+    cache[id] = r;
+    return r;
+  }
+  function setExt(id, val, trail) {
+    trail = trail || {};
+    var keys = rowKeys(id);
+    if (keys.length) {
+      keys.forEach(function (k) { if (val) done[k] = true; else delete done[k]; });
+      return;
+    }
+    var ks = kids(id).filter(function (k) { return !trail[k]; });
+    if (ks.length) {
+      trail[id] = 1;
+      ks.forEach(function (k) { setExt(k, val, trail); });
+      delete trail[id];
+      return;
+    }
+    var key = 'e|' + E[id].slug;
+    if (val) done[key] = true; else delete done[key];
+  }
+  function progText(id, long) {
+    var s = status(id);
+    if (s.kind === 'rows') return s.n + ' of ' + s.t + (long ? ' instructions' : '');
+    if (s.kind === 'group') return s.n + ' of ' + s.t + (long ? ' included extensions' : ' parts');
+    return s.st === 'done' ? 'done' : '';
+  }
+  function totals() {
+    var n = 0, t = 0, x = 0, ids = Object.keys(E);
+    ids.forEach(function (id) {
+      var ks = rowKeys(id);
+      t += ks.length;
+      ks.forEach(function (k) { if (done[k]) n++; });
+      if (status(id).st === 'done') x++;
+    });
+    return { n: n, t: t, x: x, xt: ids.length };
+  }
+  function qa(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+  function refresh() {
+    cache = {};
+    qa('input[data-rk]').forEach(function (el) { el.checked = !!done[el.getAttribute('data-rk')]; });
+    qa('input[data-ext]').forEach(function (el) {
+      var s = status(el.getAttribute('data-ext'));
+      el.checked = s.st === 'done'; el.indeterminate = s.st === 'part';
+    });
+    qa('.prog[data-ext]').forEach(function (el) { el.textContent = progText(el.getAttribute('data-ext'), el.hasAttribute('data-long')); });
+    qa('.mk[data-ext]').forEach(function (el) {
+      var id = el.getAttribute('data-ext'), s = status(id);
+      el.className = 'mk ' + s.st;
+      el.textContent = s.st === 'done' ? '✓' : s.st === 'part' ? progText(id).replace(' of ', '/').replace(' parts', '') : '';
+    });
+    var tp = document.getElementById('top-prog');
+    if (tp) { var tt = totals(); tp.textContent = tt.t ? Math.round(100 * tt.n / tt.t) + '%' : ''; }
+    var sum = document.getElementById('pg-sum');
+    if (sum) {
+      var t = totals(), pct = t.t ? Math.round(100 * t.n / t.t) : 0;
+      sum.innerHTML = '<strong>' + t.n + ' of ' + t.t + '</strong> instruction entries ticked (' + pct + '%) · <strong>' + t.x + ' of ' + t.xt + '</strong> extensions complete';
+      document.getElementById('pg-bar').style.width = pct + '%';
+    }
+    var bk = document.getElementById('bk');
+    if (bk && document.activeElement !== bk) bk.value = JSON.stringify(Object.keys(done));
+    var warn = document.getElementById('pg-warn');
+    if (warn) warn.hidden = storageOk;
+  }
+  function ck(attr, label) {
+    return '<input type="checkbox" class="ck" ' + attr + ' aria-label="' + esc(label) + '">';
+  }
+
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -53,7 +178,7 @@
   }
   function navItem(it) {
     var e = E[it.id];
-    var s = '<li><a href="#ext-' + e.slug + '" data-slug="' + e.slug + '">' + esc(it.id) + '</a>';
+    var s = '<li><a href="#ext-' + e.slug + '" data-slug="' + e.slug + '"><span>' + esc(it.id) + '</span><span class="mk" data-ext="' + esc(it.id) + '"></span></a>';
     if (it.ch && it.ch.length) { s += '<ul>' + it.ch.map(navItem).join('') + '</ul>'; }
     return s + '</li>';
   }
@@ -96,6 +221,8 @@
     var e = E[id];
     var h = '';
     h += '<h1 class="mono">' + esc(e.id) + '</h1><p class="sub">' + esc(e.name) + '</p>';
+    h += '<div class="impl-row"><label class="impl">' + ck('data-ext="' + esc(e.id) + '"', 'Mark ' + e.id + ' as implemented in BareMetal') +
+      ' Implemented in BareMetal</label><span class="prog" data-ext="' + esc(e.id) + '" data-long></span></div>';
     var meta = '';
     if (e.parent) meta += '<div><span class="lbl">Part of</span>' + extLink(e.parent) + '</div>';
     var also = (e.partof || []).filter(function (x) { return x !== e.parent; });
@@ -144,17 +271,18 @@
       lastTop = top;
       var sub = g.g.slice(1).join(' › ');
       if (sub) h += '<h4>' + esc(sub) + '</h4>';
-      h += '<div class="rows">' + g.rows.map(function (r) { return rowHtml(r); }).join('') + '</div></section>';
+      h += '<div class="rows">' + g.rows.map(function (r) { return rowHtml(r, e); }).join('') + '</div></section>';
     });
     h += '<div class="empty" id="none" hidden>No instruction in this extension matches.</div>';
     return h;
   }
-  function rowHtml(r) {
+  function rowHtml(r, e) {
     var ins = I[r.k];
     var q = (ins.m + ' ' + r.ops + ' ' + ins.d).toLowerCase();
     var note = r.n ? '<div class="nt">' + esc(r.n.charAt(0).toUpperCase() + r.n.slice(1)) + '.</div>' : '';
     var t = tags(r.c);
-    return '<div class="row" data-q="' + esc(q) + '"><div class="m"><a href="#i-' + r.k + '">' + esc(ins.m) + '</a></div>' +
+    return '<div class="row" data-q="' + esc(q) + '"><div class="m">' + ck('data-rk="' + e.slug + '|' + r.k + '"', 'Mark ' + ins.m + ' in ' + e.id + ' as implemented') +
+      '<a href="#i-' + r.k + '">' + esc(ins.m) + '</a></div>' +
       '<div class="o">' + esc(r.ops) + '</div><div class="d">' + esc(ins.d) + note + (t ? '<div class="tags">' + t + '</div>' : '') + '</div></div>';
   }
   function wireFilter() {
@@ -185,7 +313,7 @@
       var e = E[o.e];
       var where = ctxPath(o.g);
       var t = tags(o.c);
-      return '<tr><td>' + extLink(o.e) + '<div class="nt" style="color:var(--muted);font-size:13px">' + esc(e.name) + '</div></td>' +
+      return '<tr><td>' + ck('data-rk="' + e.slug + '|' + k + '"', 'Mark ' + ins.m + ' in ' + o.e + ' as implemented') + extLink(o.e) + '<div class="nt" style="color:var(--muted);font-size:13px">' + esc(e.name) + '</div></td>' +
         '<td class="mono">' + esc(ins.m) + (o.ops ? ' ' + esc(o.ops) : '') + '</td>' +
         '<td>' + (where ? esc(where) : '') + (o.n ? (where ? '<br>' : '') + esc(o.n.charAt(0).toUpperCase() + o.n.slice(1)) : '') + (o.ref ? 'Gains 16-bit element support' : '') + (t ? '<div style="margin-top:3px">' + t + '</div>' : '') + '</td></tr>';
     }).join('') + '</table></div>');
@@ -202,6 +330,44 @@
     main.innerHTML = h;
     document.title = ins.m + ' · RISC-V Extension Glossary';
     markNav('');
+  }
+
+  function progressView() {
+    var groups = { done: [], part: [], none: [] };
+    Object.keys(E).forEach(function (id) { groups[status(id).st].push(id); });
+    function list(title, ids, open) {
+      if (!ids.length) return '';
+      return '<details class="pg"' + (open ? ' open' : '') + '><summary>' + title + ' <span class="n">' + ids.length + '</span></summary><ul class="pl">' +
+        ids.map(function (id) { return '<li>' + ck('data-ext="' + esc(id) + '"', 'Mark ' + id + ' as implemented') + extLink(id) +
+          '<span class="prog" data-ext="' + esc(id) + '"></span></li>'; }).join('') + '</ul></details>';
+    }
+    main.innerHTML = '<h1>BareMetal progress</h1>' +
+      '<p class="lead">Tick the instructions you have implemented in the <a href="https://github.com/SteliosTsir/BareMetal" target="_blank" rel="noopener">BareMetal SDK</a>. ' +
+      'Each instruction has a box on its extension page, and an extension is complete when all of its boxes are ticked. Nothing is hidden: ticked items stay in the glossary.</p>' +
+      '<p class="warn" id="pg-warn" hidden>The browser refused to store the ticks, so they will be lost when this page closes. Use the backup below.</p>' +
+      '<div class="card"><div id="pg-sum"></div><div class="bar"><div id="pg-bar"></div></div></div>' +
+      list('In progress', groups.part, true) + list('Not started', groups.none, true) + list('Complete', groups.done, true) +
+      '<h2 class="sec">Backup</h2><p>Ticks are saved in this browser only. Copy the text below to keep them, or paste a saved copy and load it to restore them on another browser.</p>' +
+      '<textarea id="bk" rows="3" spellcheck="false" aria-label="Backup text"></textarea>' +
+      '<p class="btns"><button type="button" id="bk-load">Load</button> <button type="button" id="bk-clear">Clear all</button> <span id="bk-msg" role="status"></span></p>';
+    document.title = 'Progress · RISC-V Extension Glossary';
+    markNav('');
+    document.getElementById('bk-load').addEventListener('click', function () {
+      var msg = document.getElementById('bk-msg');
+      try {
+        var a = JSON.parse(document.getElementById('bk').value);
+        if (!Array.isArray(a)) throw 0;
+        done = {};
+        a.forEach(function (k) { if (typeof k === 'string') done[k] = true; });
+        save(); progressView(); refresh();
+        document.getElementById('bk-msg').textContent = 'Loaded.';
+      } catch (err) { msg.textContent = 'That is not a valid backup.'; }
+    });
+    var clr = document.getElementById('bk-clear');
+    clr.addEventListener('click', function () {
+      if (clr.getAttribute('data-sure') !== '1') { clr.setAttribute('data-sure', '1'); clr.textContent = 'Click again to clear everything'; return; }
+      done = {}; save(); progressView(); refresh();
+    });
   }
 
   /* ---- search ---- */
@@ -251,6 +417,7 @@
     main.innerHTML = h;
     markNav('');
     document.title = 'Search · RISC-V Extension Glossary';
+    refresh();
   }
 
   /* ---- routing ---- */
@@ -264,11 +431,13 @@
       var id = null;
       Object.keys(E).forEach(function (k) { if (E[k].slug === m[1]) id = k; });
       if (!id && D.alias[m[1]]) id = D.alias[m[1]];
-      if (id) { extView(id); window.scrollTo(0, 0); return; }
+      if (id) { extView(id); refresh(); window.scrollTo(0, 0); return; }
     } else if ((m = /^i-(.+)$/.exec(hash))) {
-      if (I[m[1]]) { insView(m[1]); window.scrollTo(0, 0); return; }
+      if (I[m[1]]) { insView(m[1]); refresh(); window.scrollTo(0, 0); return; }
+    } else if (hash === 'progress') {
+      progressView(); refresh(); window.scrollTo(0, 0); return;
     }
-    home(); window.scrollTo(0, 0);
+    home(); refresh(); window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', function () { qbox.value = ''; route(); });
 
@@ -278,6 +447,13 @@
     timer = setTimeout(function () {
       if (qbox.value.trim()) { search(qbox.value); window.scrollTo(0, 0); } else route();
     }, 120);
+  });
+  document.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el.classList || !el.classList.contains('ck')) return;
+    if (el.hasAttribute('data-rk')) { if (el.checked) done[el.getAttribute('data-rk')] = true; else delete done[el.getAttribute('data-rk')]; }
+    else setExt(el.getAttribute('data-ext'), el.checked);
+    save(); refresh();
   });
   document.addEventListener('keydown', function (ev) {
     if (ev.key === '/' && document.activeElement !== qbox && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { ev.preventDefault(); qbox.focus(); }
